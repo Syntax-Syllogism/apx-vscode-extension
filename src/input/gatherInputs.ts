@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { OrgService } from '../core/orgService';
+import type { OrgChoice, OrgService } from '../core/orgService';
 import type { CommandDef, InputDef } from '../registry/types';
 import { LastValueStore } from '../util/memento';
 import { pickFile } from './filePicker';
@@ -15,13 +15,14 @@ export interface GatheredInputs {
 
 export interface InputApi {
 	/** Resolves to an org value, {@link NO_ORG} for "(none)", or undefined on cancel. */
-	pickOrg(lastValue: string | undefined, optional: boolean): Promise<string | undefined>;
+	pickOrg(lastValue: string | undefined, optional: boolean, projectRoot?: string): Promise<string | undefined>;
 	pickFile(label: string, defaultDirectory?: string): Promise<string | undefined>;
 	pickOutputDirectory(options: PickOutputDirectoryOptions): Promise<string | undefined>;
 	showInputBox(options: vscode.InputBoxOptions): Thenable<string | undefined>;
 	showQuickPick<T extends vscode.QuickPickItem>(items: readonly T[], options?: vscode.QuickPickOptions): Thenable<T | undefined>;
 	showBooleanPick(items: readonly BooleanPick[], placeHolder: string): Thenable<readonly BooleanPick[] | undefined>;
 	showWarningMessage(message: string): Thenable<unknown>;
+	showErrorMessage(message: string): Thenable<unknown>;
 }
 
 export interface BooleanPick extends vscode.QuickPickItem {
@@ -31,15 +32,16 @@ export interface BooleanPick extends vscode.QuickPickItem {
 /** Validation re-prompts per command run before giving up, so a bad schema cannot loop forever. */
 const MAX_VALIDATION_ATTEMPTS = 5;
 
-export function createVsCodeInputApi(orgs: OrgService): InputApi {
+export function createVsCodeInputApi(orgs: OrgService, choices?: Promise<OrgChoice[]>): InputApi {
 	return {
-		pickOrg: (lastValue, optional) => pickOrg(orgs, lastValue, optional),
+		pickOrg: (lastValue, optional, projectRoot) => pickOrg(orgs, lastValue, optional, projectRoot, choices),
 		pickFile,
 		pickOutputDirectory,
 		showInputBox: (options) => vscode.window.showInputBox(options),
 		showQuickPick: (items, options) => vscode.window.showQuickPick(items, options),
 		showBooleanPick: (items, placeHolder) => vscode.window.showQuickPick(items, { canPickMany: true, placeHolder }),
 		showWarningMessage: (message) => vscode.window.showWarningMessage(message),
+		showErrorMessage: (message) => vscode.window.showErrorMessage(message),
 	};
 }
 
@@ -58,7 +60,7 @@ export async function gatherInputs(command: CommandDef, store: LastValueStore, a
 			return undefined;
 		}
 	}
-	if (!await gatherBooleans(command, command.inputs.filter((input) => input.kind === 'boolean' && !input.dependsOn), gathered, store, api)) { return undefined; }
+	if (!await gatherBooleans(command, command.inputs.filter((input) => input.kind === 'boolean' && !input.dependsOn), gathered, store, api, projectRoot)) { return undefined; }
 	return validate(command, gathered, store, api, projectRoot);
 }
 
@@ -67,22 +69,26 @@ export async function gatherInputs(command: CommandDef, store: LastValueStore, a
  * issue is shown and the offending field is asked for again.
  */
 async function validate(command: CommandDef, gathered: GatheredInputs, store: LastValueStore, api: InputApi, projectRoot?: string): Promise<GatheredInputs | undefined> {
-	for (let attempt = 0; attempt < MAX_VALIDATION_ATTEMPTS; attempt++) {
+	for (let attempt = 0; attempt <= MAX_VALIDATION_ATTEMPTS; attempt++) {
 		const parsed = command.optionsSchema.safeParse(gathered.options);
 		if (parsed.success) { return gathered; }
 		const issue = parsed.error.issues[0];
 		const key = issue?.path[0];
 		const input = command.inputs.find((candidate) => candidate.key === key && candidate.kind !== 'boolean' && candidate.kind !== 'org');
-		await api.showWarningMessage(input ? `${input.label}: ${issue.message}` : issue?.message ?? 'Invalid options');
+		const message = input ? `${input.label}: ${issue.message}` : issue?.message ?? 'Invalid options';
+		if (attempt === MAX_VALIDATION_ATTEMPTS) {
+			await api.showErrorMessage(message);
+			return undefined;
+		}
+		await api.showWarningMessage(message);
 		if (!input) { return undefined; }
-		delete gathered.options[input.key];
-		gathered.display = gathered.display.filter((line) => !line.startsWith(`${input.label}: `));
+		clearInput(command, input, gathered);
 		if (!await gatherOne(command, input, gathered, store, api, projectRoot, true)) { return undefined; }
 	}
 	return undefined;
 }
 
-async function gatherBooleans(command: CommandDef, inputs: readonly InputDef[], gathered: GatheredInputs, store: LastValueStore, api: InputApi): Promise<boolean> {
+async function gatherBooleans(command: CommandDef, inputs: readonly InputDef[], gathered: GatheredInputs, store: LastValueStore, api: InputApi, projectRoot?: string): Promise<boolean> {
 	if (!inputs.length) { return true; }
 	const items = inputs.map((input) => ({
 		label: input.label,
@@ -102,9 +108,9 @@ async function gatherBooleans(command: CommandDef, inputs: readonly InputDef[], 
 	for (const key of enabled) {
 		const dependents = command.inputs.filter((candidate) => candidate.dependsOn === key);
 		const booleans = dependents.filter((candidate) => candidate.kind === 'boolean');
-		if (!await gatherBooleans(command, booleans, gathered, store, api)) { return false; }
+		if (!await gatherBooleans(command, booleans, gathered, store, api, projectRoot)) { return false; }
 		for (const dependent of dependents.filter((candidate) => candidate.kind !== 'boolean')) {
-			if (!await gatherOne(command, dependent, gathered, store, api, undefined, Boolean(dependent.required))) { return false; }
+			if (!await gatherOne(command, dependent, gathered, store, api, projectRoot, Boolean(dependent.required))) { return false; }
 		}
 	}
 	return true;
@@ -116,8 +122,8 @@ async function gatherOne(command: CommandDef, input: InputDef, gathered: Gathere
 	let value: string | undefined;
 	switch (input.kind) {
 		case 'org': {
-			const preferred = lastValue ?? (vscode.workspace.getConfiguration('apx').get<string>('defaultTargetOrg') || undefined);
-			const org = await api.pickOrg(preferred, !required);
+			const preferred = lastValue ?? (vscode.workspace.getConfiguration('apx', projectRoot ? vscode.Uri.file(projectRoot) : undefined).get<string>('defaultTargetOrg') || undefined);
+			const org = await api.pickOrg(preferred, !required, projectRoot);
 			if (org === undefined) { return false; }
 			if (org === NO_ORG) {
 				gathered.display.push(`${input.label}: (none)`);
@@ -171,4 +177,12 @@ async function gatherOne(command: CommandDef, input: InputDef, gathered: Gathere
 
 function splitList(value: string): string[] {
 	return value.split(',').map((item) => item.trim()).filter(Boolean);
+}
+
+function clearInput(command: CommandDef, input: InputDef, gathered: GatheredInputs): void {
+	delete gathered.options[input.key];
+	gathered.display = gathered.display.filter((line) => !line.startsWith(`${input.label}: `));
+	for (const dependent of command.inputs.filter((candidate) => candidate.dependsOn === input.key)) {
+		clearInput(command, dependent, gathered);
+	}
 }

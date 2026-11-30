@@ -44,10 +44,6 @@ export async function pickFolder(label: string, defaultDirectory?: string, root?
 	return relative;
 }
 
-export function directoryOf(filePath: string): string {
-	return path.dirname(filePath);
-}
-
 function defaultDirectoryUri(defaultDirectory?: string, root?: string): vscode.Uri | undefined {
 	const workspaceRoot = root ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 	if (!defaultDirectory) {

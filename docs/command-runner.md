@@ -31,18 +31,18 @@ Cancel at the modal writes nothing and shows "No files written."
 
 1. **Run** — `useCases.dead.run(conn, options, ctx)` reports phases (inventory, bindings, dependencies, classify, manifest) through the progress notification.
 2. **Report** — `renderDeadCodeReport(result, { includeSuppressed, deadOnly, username })` is written to the output channel.
-3. **Manifest** — when `destructiveManifest` was selected and the result has a manifest, a modal asks "Write destructive manifest to `<outputBase>/dead-code`?" (`outputBase` from `resolveOutputBase(outputPath, projectRoot)`). Only **Write** calls `writeDeadCodeManifest(result, outputBase)`. The lines the report adds once a manifest exists (the written path and the `sf project deploy start` command to run next) are appended to the output channel. Nothing is deployed from VS Code.
+3. **Manifest** — when `destructiveManifest` was selected and the result has a manifest, a modal asks "Write destructive manifest to `<outputBase>/dead-code`?" (`outputBase` from `resolveOutputBase(outputPath, projectRoot)`). Only **Write** calls `writeDeadCodeManifest(result, outputBase)`. The lines the report adds once a manifest exists (the written path and the `sf project deploy start` command to run next) are appended to the output channel. Nothing is deployed from VS Code. If the write result contains `staleFiles`, the appended report includes that warning and the notification says no manifest was written, with earlier files still present; it does not report success.
 
 ## Progress and Cancellation
 
-Each `plan`, `apply` and `run` call is wrapped in a cancellable `withProgress` notification. Progress events are shown as `message (done/total)`; no increments are reported, because phase totals are not known up front.
+Each `plan`, `apply` and `run` call is wrapped in a cancellable `withProgress` notification. The initial org connection is made inside that notification, with cancellation checked before and after connecting; an in-flight connection finishes before the next cancellation check. Progress events are shown as `message (done/total)`; no increments are reported, because phase totals are not known up front.
 
 Cancel aborts an `AbortController` whose signal is passed to the use case. Use cases check the signal between phases and queries, so the notification changes to "Cancelling after current step…". A cancelled run (`ApxError` with code `cancelled`, or an `AbortError`) is logged to the output channel and shown as a status-bar message, not as an error.
 
 ## Errors
 
 - **Expired session** — when a call fails with `INVALID_SESSION_ID` or `RefreshTokenAuthError` and an org was chosen, the runner calls `orgs.invalidate(org)`, reconnects, and retries once.
-- **Everything else** — `describeError(error)` provides the title and detail, shown in an error message and the output channel. Auth errors add the hint "Re-authenticate with `sf org login web`, then try again." Stacks are logged for non-`ApxError` failures.
+- **Everything else** — `describeError(error)` provides the title and detail, written to the output channel; the notification shows the title and offers **Show Output**. Auth errors add the hint "Re-authenticate with `sf org login web`, then try again." in the notification and offer **Log In**, which opens a terminal running `sf org login web`. Stacks are logged for non-`ApxError` failures.
 
 ## Dependencies (`RunnerDeps`)
 

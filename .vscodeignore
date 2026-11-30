@@ -41,4 +41,14 @@ GEMINI.md
 CONTRIBUTING.md
 CODE_OF_CONDUCT.md
 SECURITY.md
-vsc-extension-quickstart.md
+
+.loop/**
+*loop.config.mjs
+release.config.mjs
+.husky/**
+notes/**
+docs/**
+.markdownlint-cli2.jsonc
+.loop-worktrees/**
+test/**
+smoke/**

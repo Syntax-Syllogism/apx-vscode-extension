@@ -7,10 +7,8 @@ export interface WorkspaceQuickPickItem extends vscode.QuickPickItem {
 
 export interface ShowWorkspaceQuickPickOptions {
 	items: WorkspaceQuickPickItem[];
-	lastValue?: string;
 	placeHolder: string;
 	matchOnDescription?: boolean;
-	createLastValueItem?: (value: string) => WorkspaceQuickPickItem;
 }
 
 export async function showWorkspaceQuickPick(options: ShowWorkspaceQuickPickOptions): Promise<string | undefined> {
@@ -25,9 +23,6 @@ export async function showWorkspaceQuickPick(options: ShowWorkspaceQuickPickOpti
 
 function orderedCandidates(options: ShowWorkspaceQuickPickOptions): WorkspaceQuickPickItem[] {
 	const items = [...options.items];
-	if (options.lastValue) {
-		items.unshift((options.createLastValueItem ?? defaultLastValueItem)(options.lastValue));
-	}
 
 	const seen = new Set<string>();
 	const candidates: WorkspaceQuickPickItem[] = [];
@@ -41,10 +36,6 @@ function orderedCandidates(options: ShowWorkspaceQuickPickOptions): WorkspaceQui
 	}
 
 	return candidates;
-}
-
-function defaultLastValueItem(value: string): WorkspaceQuickPickItem {
-	return { label: value, description: 'Last used', value };
 }
 
 function normalizeWorkspacePath(value: string): string {

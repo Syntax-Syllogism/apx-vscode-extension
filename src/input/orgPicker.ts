@@ -8,24 +8,33 @@ interface OrgPickItem extends vscode.QuickPickItem {
 	value: string;
 }
 
-export async function pickOrg(orgs: OrgService, lastValue: string | undefined, optional: boolean): Promise<string | undefined> {
-	const choices: OrgPickItem[] = prioritizeOrgChoices(await orgs.listOrgs(), lastValue);
-	if (optional) {
-		choices.push({ label: '(none)', description: 'Run without a Salesforce org', value: NO_ORG });
-	}
-	const picked = await vscode.window.showQuickPick(choices, {
-		ignoreFocusOut: true,
-		placeHolder: optional ? 'Select a Salesforce org (optional)' : 'Select a Salesforce org',
-		matchOnDescription: true,
+export async function pickOrg(orgs: OrgService, lastValue: string | undefined, optional: boolean, projectRoot?: string, listing?: Promise<OrgChoice[]>): Promise<string | undefined> {
+	const picker = vscode.window.createQuickPick<OrgPickItem>();
+	picker.busy = true;
+	picker.ignoreFocusOut = true;
+	picker.matchOnDescription = true;
+	picker.placeholder = 'Loading orgs…';
+	const subscriptions: vscode.Disposable[] = [];
+	const result = new Promise<string | undefined>((resolve) => {
+		subscriptions.push(picker.onDidAccept(() => {
+			if (!picker.busy && picker.selectedItems.length) { resolve(picker.selectedItems[0].value); }
+		}), picker.onDidHide(() => resolve(undefined)));
 	});
-
-	return picked?.value;
+	picker.show();
+	try {
+		const choices: OrgPickItem[] = prioritizeOrgChoices(await (listing ?? orgs.listOrgs(projectRoot)), lastValue);
+		if (optional) { choices.push({ label: '(none)', description: 'Run without a Salesforce org', value: NO_ORG }); }
+		picker.items = choices;
+		picker.busy = false;
+		picker.placeholder = optional ? 'Select a Salesforce org (optional)' : 'Select a Salesforce org';
+		return await result;
+	} finally {
+		for (const subscription of subscriptions) { subscription.dispose(); }
+		picker.dispose();
+	}
 }
 
 export function prioritizeOrgChoices(choices: readonly OrgChoice[], lastValue?: string): OrgChoice[] {
-	if (!lastValue) {
-		return [...choices];
-	}
-
-	return [...choices].sort((left, right) => Number(right.value === lastValue) - Number(left.value === lastValue));
+	const preferred = (choice: OrgChoice): boolean => lastValue ? choice.value === lastValue : Boolean(choice.description?.split(', ').includes('default'));
+	return [...choices].sort((left, right) => Number(preferred(right)) - Number(preferred(left)));
 }

@@ -16,15 +16,22 @@ When a user executes an Apx command from the Command Palette or sidebar:
 
 ### Extension Entry Point (`src/extension.ts`)
 
-- Registers one VS Code command per entry in `commandTable`.
-- Finds the sfdx project root (`findProjectRoots`).
-- For commands whose org is `required`, checks that at least one org is authorized and otherwise offers a terminal running `sf org login web`. This is the only place `sf` is mentioned.
-- Wires `gatherInputs` → `CommandRunner.run`.
+- Registers one VS Code command per entry in `commandTable` and delegates to `runCommand`.
+- Builds and caches the registry, then refreshes the sidebar. A failed initialization offers **Retry** and **Show Output**; rejected loads are cleared so a later attempt can succeed.
+
+### Command Orchestration (`src/commands/runCommand.ts`)
+
+- `runCommand(deps, commandId)` takes an apx-core descriptor id and injectable UI, workspace, org service, registry, runner, store and output dependencies.
+- Finds workspace roots containing `sfdx-project.json` (`findProjectRoots`) and asks which to use when there are several.
+- Lists orgs once per command under a loading notification, scoped to the chosen project, and reuses that result for the empty-org check and picker. Org-less commands skip listing.
+- For commands whose org is `required`, checks that at least one org is authorized and otherwise offers a terminal running `sf org login web`. The runner also uses this login action after auth errors.
+- Wires `gatherInputs` → `CommandRunner.run`. Missing command definitions are logged; command failures offer **Show Output**.
 
 ### Core Loading (`src/core/load.ts`, `src/core/orgService.ts`)
 
-- `loadApxCore()` and `loadSfCore()` are memoized dynamic `import()`s of the ESM packages, so activation stays cheap and no command pays the load cost more than once.
-- `OrgService` lists authorized orgs (`authorizationChoices` marks the default and expired orgs), caches connections per alias or username, resolves usernames, and `invalidate()`s a cached connection after an auth failure.
+- `loadApxCore()` and `loadSfCore()` cache successful dynamic imports through `retryableLoader`; concurrent callers share the in-flight promise, and failures clear it for retry. esbuild bundles both packages into the shipping extension.
+- `createOrgService(load = loadSfCore)` accepts an injectable loader. `listOrgs(projectRoot?)` refreshes Salesforce state and project-scoped config, resolves the configured `target-org` alias, and marks default and expired authorizations while omitting errored entries.
+- Alias resolution refreshes Salesforce state each time. Connections are cached by resolved username; `invalidate(aliasOrUsername)` removes that username's cached connection.
 
 ### Command Registry (`src/registry/`)
 
@@ -65,7 +72,7 @@ See [command-runner.md](command-runner.md).
 ```
 User triggers command
          ↓
-  pickProjectRoot()            (folder with sfdx-project.json)
+  runCommand → findProjectRoots + optional project picker
          ↓
   gatherInputs(command, store, api, projectRoot)
     (pickers + optionsSchema.safeParse re-prompts)

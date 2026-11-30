@@ -1,3 +1,4 @@
+import { login } from '../commands/runCommand';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import type { Connection } from '@salesforce/core';
@@ -52,7 +53,7 @@ export function createCommandRunner(deps: RunnerDeps): CommandRunner {
 			deps.output.show(true);
 			deps.output.appendLine(`\n${command.title}\n${inputs.display.join('\n')}`);
 			try {
-				let conn = inputs.org ? await deps.orgs.connect(inputs.org) : undefined;
+				let conn: Connection | undefined;
 				const execute = async <T>(title: string, action: (connection: Connection | undefined, ctx: Context) => Promise<T>): Promise<T> => {
 					const perform = async (): Promise<T> => deps.withProgress(
 						{ location: vscode.ProgressLocation.Notification, title, cancellable: true },
@@ -69,7 +70,12 @@ export function createCommandRunner(deps: RunnerDeps): CommandRunner {
 								const counts = event.total ? ` (${event.done ?? 0}/${event.total})` : '';
 								progress.report({ message: `${event.message ?? event.phase}${counts}` });
 							};
-							try { return await action(conn, { projectRoot, signal: controller.signal, onProgress }); }
+							try {
+								controller.signal.throwIfAborted();
+								if (!conn && inputs.org) { conn = await deps.orgs.connect(inputs.org); }
+								controller.signal.throwIfAborted();
+								return await action(conn, { projectRoot, signal: controller.signal, onProgress });
+							}
 							finally { subscription.dispose(); }
 						},
 					);
@@ -77,7 +83,7 @@ export function createCommandRunner(deps: RunnerDeps): CommandRunner {
 					catch (error) {
 						if (!inputs.org || !isAuthError(error)) { throw error; }
 						await deps.orgs.invalidate(inputs.org);
-						conn = await deps.orgs.connect(inputs.org);
+						conn = undefined;
 						return perform();
 					}
 				};
@@ -87,7 +93,7 @@ export function createCommandRunner(deps: RunnerDeps): CommandRunner {
 					await runRead(deps, core, command, useCase, options, inputs, projectRoot, execute);
 				}
 			} catch (error) {
-				reportError(deps, core, command, error);
+				await reportError(deps, core, command, error);
 			}
 		},
 	};
@@ -147,10 +153,14 @@ async function runRead(deps: RunnerDeps, core: ApxCore, command: CommandDef, use
 	const manifestDir = written.manifestDir ?? path.join(outputBase, 'dead-code');
 	// Only print what the report adds once a manifest exists (written path + deploy command).
 	appendLines(deps.output, newTrailingLines(report, core.renderDeadCodeReport({ ...result, ...written }, { ...reportOptions, manifestDir })));
+	if (written.staleFiles?.length) {
+		await deps.showWarningMessage('No destructive manifest was written. Earlier manifest files still exist; see the Apx output channel.');
+		return;
+	}
 	deps.showInformationMessage(`Destructive manifest written to ${manifestDir}.`);
 }
 
-function reportError(deps: RunnerDeps, core: ApxCore, command: CommandDef, error: unknown): void {
+async function reportError(deps: RunnerDeps, core: ApxCore, command: CommandDef, error: unknown): Promise<void> {
 	if (core.isApxError(error) && error.code === 'cancelled' || error instanceof Error && error.name === 'AbortError') {
 		deps.output.appendLine(`${command.title} cancelled.`);
 		(deps.setStatusBarMessage ?? vscode.window.setStatusBarMessage)(`$(circle-slash) ${command.title} cancelled`, 5000);
@@ -162,7 +172,9 @@ function reportError(deps: RunnerDeps, core: ApxCore, command: CommandDef, error
 	deps.output.appendLine(`Error: ${title}${fullDetail ? `\n${fullDetail}` : ''}`);
 	if (!core.isApxError(error) && error instanceof Error && error.stack) { deps.output.appendLine(error.stack); }
 	deps.output.show(true);
-	deps.showErrorMessage(title, { detail: fullDetail });
+	const action = await deps.showErrorMessage([title, hint].filter(Boolean).join(' '), ...(hint ? ['Show Output', 'Log In'] : ['Show Output']));
+	if (action === 'Show Output') { deps.output.show(true); }
+	if (action === 'Log In') { login(); }
 }
 
 function isAuthError(error: unknown): boolean {

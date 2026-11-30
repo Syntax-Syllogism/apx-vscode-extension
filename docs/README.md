@@ -21,6 +21,7 @@ New to the codebase? Start here:
 
 - **[Command Registry](command-registry.md)** — How commands and inputs are built from apx-core descriptors
 - **[Testing Guide](testing.md)** — How to write and run tests
+- **[Packaging and Marketplace](packaging.md)** — Bundle, VSIX checks, smoke tests and release jobs
 - **[Extending the Extension](extending.md)** — Detailed guide to adding new commands, inputs, and customizations
 
 ## Development Setup
@@ -80,6 +81,8 @@ npm run sync:contributes   # Rewrite package.json contributes.commands from apx-
 apx-vscode-extension/
   src/
     extension.ts                # Extension entry point
+    commands/                   # Project selection, org preflight and command orchestration
+      runCommand.ts             # Injectable command handler and login action
     input/                      # Input gathering (pickers, etc.)
       gatherInputs.ts          # Main input orchestrator
       orgPicker.ts             # Org selection picker
@@ -103,10 +106,13 @@ apx-vscode-extension/
     test/
       extension.test.ts       # Registry, input and runner tests (core stubbed)
       pickers.test.ts         # Picker and tree view tests
+      regressions.test.ts     # Org, orchestration, input, cancellation and runtime regressions
       helpers.ts              # VS Code API stubs and in-memory fakes
   
   scripts/
     sync-contributes.mjs      # Rewrites package.json contributes.commands
+    check-vsix-contents.mjs   # Checks shipping file allowlist
+    smoke-vsix.mjs            # Exercises an isolated unpacked VSIX
   
   docs/                        # This documentation
     README.md                 # Documentation index
@@ -116,6 +122,7 @@ apx-vscode-extension/
     input-system.md           # Input gathering
     extending.md              # Extension guide
     testing.md                # Testing guide
+    packaging.md              # Bundle, VSIX verification and Marketplace jobs
   
   .github/
     workflows/
@@ -196,12 +203,9 @@ Or debug from VS Code's Testing view with the Extension Test Runner (set a break
 
 ## Release Process
 
-1. Update version in `package.json`
-2. Update `CHANGELOG.md` (if exists) or release notes
-3. Commit: `git commit -m "chore: release v0.x.y"`
-4. Tag: `git tag v0.x.y`
-5. Build: `npm run package:vsix`
-6. Upload to [VS Code Marketplace](https://marketplace.visualstudio.com/)
+Maintainers cut releases from the release branch. Publishing a GitHub Release
+runs `marketplace.yml`, which builds and tests the extension, verifies the packaged
+VSIX, publishes it to the VS Code Marketplace, and attaches it to the release.
 
 ## Troubleshooting
 
@@ -243,4 +247,4 @@ Open an issue on [GitHub](https://github.com/Syntax-Syllogism/apx-vscode-extensi
 
 ---
 
-**Last updated:** 2026-09-30
+**Last updated:** 2026-11-30

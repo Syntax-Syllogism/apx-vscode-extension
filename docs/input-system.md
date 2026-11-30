@@ -14,13 +14,13 @@ interface GatheredInputs {
 }
 ```
 
-`InputApi` is the seam between input logic and VS Code UI. Tests stub it directly; `createVsCodeInputApi(orgs)` wires the real pickers.
+`InputApi` is the seam between input logic and VS Code UI. Tests stub it directly; `createVsCodeInputApi(orgs, choices?)` wires the real pickers and can reuse a previously fetched org listing.
 
 ## Input kinds and their pickers
 
 | `input.kind` | Picker called | Source file |
 |---|---|---|
-| `org` | `inputApi.pickOrg(lastValue, optional)` | `src/input/orgPicker.ts` |
+| `org` | `inputApi.pickOrg(lastValue, optional, projectRoot)` | `src/input/orgPicker.ts` |
 | `folder` | `inputApi.pickOutputDirectory(options)` | `src/input/outputDirPicker.ts` |
 | `file` | `inputApi.pickFile(label, projectRoot)` | `src/input/filePicker.ts` |
 | `enum` | `inputApi.showQuickPick(items)` (last or default value first) | inline in `gatherOne` |
@@ -30,11 +30,13 @@ interface GatheredInputs {
 
 ### Org
 
-The org input is added by the registry only when the descriptor's `requiresOrg` is `required` or `optional`. The picker lists orgs from `OrgService.listOrgs()` (expired orgs are marked), with the last-used org or the `apx.defaultTargetOrg` setting first. For optional orgs (for example Generate Service) a "(none)" item returns `NO_ORG`, and the command runs without a connection.
+The org input is added by the registry only when the descriptor's `requiresOrg` is `required` or `optional`. The picker uses `OrgService.listOrgs(projectRoot)` or the listing already fetched by command orchestration. It shows a busy Quick Pick while waiting and disposes its listeners when finished.
+
+The last-used org takes priority over the resource-scoped `apx.defaultTargetOrg` setting read for the selected project. When neither is set, the Salesforce `target-org` default sorts first. Salesforce config is scoped to the selected project with global fallback; aliases are resolved before marking the default. Expired orgs are marked. For optional orgs (for example Generate Service) a "(none)" item returns `NO_ORG`, and the command runs without a connection. Dismissing the org picker stops gathering, including for optional orgs.
 
 ### Booleans
 
-All top-level booleans are shown in one multi-select Quick Pick, pre-selected from the last value or the schema default. Every boolean is set explicitly to `true` or `false`. Inputs with `dependsOn` (for example Dead Code's `deadOnly`, which depends on `destructiveManifest`) are asked only after the option they depend on is enabled.
+All top-level booleans are shown in one multi-select Quick Pick, pre-selected from the last value or the schema default. Every boolean is set explicitly to `true` or `false`. Inputs with `dependsOn` (for example Dead Code's `deadOnly`, which depends on `destructiveManifest`) are asked only after the option they depend on is enabled. Dependent prompts receive the selected project root, including nested boolean groups.
 
 ### Exclusive groups
 
@@ -42,9 +44,9 @@ Inputs that share an `exclusiveGroup` hint are offered as one Quick Pick ("Choos
 
 ## Validation
 
-After gathering, the options are checked with `command.optionsSchema.safeParse`. On failure the first issue is shown as `<Label>: <message>` and that field is asked again, up to five attempts. If the issue does not map to a promptable input, gathering stops with the warning. The runner runs `safeParse` again before calling the use case.
+After gathering, the options are checked with `command.optionsSchema.safeParse`. On failure the first issue is shown as `<Label>: <message>` and that field is asked again, up to five re-prompts after the initial answer. Every re-entry is validated, including the fifth. If it still fails, an error message is shown and gathering stops. Before re-prompting, the field and its dependents are cleared from collected options and display lines. If the issue does not map to a promptable input, gathering stops with the warning. The runner runs `safeParse` again before calling the use case.
 
-Cancelling a required prompt stops gathering (`undefined`). Cancelling or leaving an optional prompt empty leaves the option unset so the schema default applies.
+Cancelling a required prompt stops gathering (`undefined`). For optional non-org value prompts, cancelling or leaving the answer empty leaves the option unset so the schema default applies.
 
 ## Output directory picker (`folder`)
 

@@ -1,5 +1,5 @@
 # --- PUBLIC repo .gitignore. ---
-# bin/publish.sh copies this over .gitignore on the orphan `release` branch,
+# The release tool (`publish`) copies this over .gitignore on the orphan `release` branch,
 # then `git rm --cached` removes any tracked file matched here. Everything
 # below is therefore EXCLUDED from the public repository.
 #
@@ -53,8 +53,8 @@ docs/smoke-reports/
 
 # === private-only: release tooling (runs only on private master) ===
 .gitignore.public
-bin/publish.sh
 bin/changelog-prompt.txt
+release.config.mjs
 
 # === private-only: aloop ===
 .loop/

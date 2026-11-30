@@ -2,7 +2,7 @@
   "name": "apx-ext",
   "displayName": "Apx",
   "description": "Guided Apex generation and dead-code analysis powered by apx-core.",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "publisher": "syntax-syllogism",
   "author": "Jake Richter <j.p.richter@gmail.com>",
   "license": "MIT",
@@ -100,7 +100,8 @@
         "apx.defaultTargetOrg": {
           "type": "string",
           "default": "",
-          "description": "Default Salesforce org alias or username for Apx commands."
+          "description": "Default Salesforce org alias or username for Apx commands.",
+          "scope": "resource"
         }
       }
     }
@@ -115,21 +116,25 @@
     "package:vsix": "npm run package && vsce package --no-dependencies",
     "compile-tests": "tsc -p . --outDir out",
     "watch-tests": "tsc -p . -w --outDir out",
-    "pretest": "npm run compile-tests && npm run compile && npm run lint",
+    "pretest": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\" && npm run compile-tests && node esbuild.js",
     "prepare": "husky",
     "check-types": "tsc --noEmit",
     "lint": "eslint src",
     "lint:md": "markdownlint-cli2 \"**/*.md\"",
     "lint:md:fix": "markdownlint-cli2 --fix \"**/*.md\"",
     "test": "vscode-test",
-    "sync:contributes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/sync-contributes.mjs"
+    "sync:contributes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/sync-contributes.mjs",
+    "test:min": "vscode-test --label min",
+    "test:stable": "vscode-test --label stable",
+    "smoke:vsix": "npm run compile-tests && node scripts/smoke-vsix.mjs",
+    "check:vsix": "node scripts/check-vsix-contents.mjs"
   },
   "lint-staged": {
     "*.md": "markdownlint-cli2 --fix"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
-    "@types/node": "26.x",
+    "@types/node": "22.x",
     "@types/vscode": "1.125.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
@@ -148,8 +153,8 @@
     "serialize-javascript": "^7.0.6"
   },
   "dependencies": {
-    "@salesforce/core": "^8",
-    "@syntax-syllogism/apx-core": "0.3.1",
+    "@salesforce/core": "^9",
+    "@syntax-syllogism/apx-core": "0.4.0",
     "zod": "^4"
   }
 }

@@ -33,14 +33,29 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Lint Markdown
+        run: npm run lint:md
+
       - name: Type-check
         run: npm run check-types
 
-      - name: Test (headless VS Code)
-        run: xvfb-run -a npm run test
+      - name: Compile tests and build
+        run: npm run pretest
+
+      - name: Test minimum VS Code
+        run: xvfb-run -a npm run test:min
+
+      - name: Test stable VS Code
+        run: xvfb-run -a npm run test:stable
 
       - name: Package VSIX
         run: npx @vscode/vsce package --no-dependencies -o extension.vsix
+
+      - name: Check VSIX contents
+        run: npm run check:vsix
+
+      - name: Smoke packaged extension
+        run: xvfb-run -a npm run smoke:vsix -- extension.vsix
 
       - name: Upload VSIX artifact
         uses: actions/upload-artifact@v7

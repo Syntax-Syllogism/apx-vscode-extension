@@ -251,6 +251,14 @@ suite('Apx command runner', () => {
 		}
 	});
 
+	test('stale manifest files are reported without claiming a manifest was written', async () => {
+		const harness = deadHarness(await loadApxCore(), 'Write', ['old/destructiveChanges.xml']);
+		await harness.run();
+		assert.ok(harness.output.value.includes('old/destructiveChanges.xml'));
+		assert.ok(harness.calls.warning.some((args) => String(args[0]).startsWith('No destructive manifest was written')));
+		assert.ok(!harness.calls.info.some((args) => String(args[0]).startsWith('Destructive manifest written')));
+	});
+
 	test('overwriteDetail lists existing files with unsaved editor changes', () => {
 		const preview = previewOf(['exists', 'exists', 'new']);
 		const detail = overwriteDetail(preview, [preview.files[1].absolutePath, '/elsewhere.cls']);
@@ -283,6 +291,7 @@ function fakeInputApi(options: FakeInputOptions = {}): InputApi {
 		showQuickPick: async (items) => items[0],
 		showBooleanPick: async () => [],
 		showWarningMessage: async () => undefined,
+		showErrorMessage: async () => undefined,
 		...overrides,
 	};
 }
@@ -367,17 +376,19 @@ function generationHarness(real: ApxCore, preview: GenerationPreview, answers: A
 	return { ...ui, applied, run: () => ui.runner.run(command, inputs, '/project') };
 }
 
-function deadHarness(real: ApxCore, answer: string | undefined) {
+function deadHarness(real: ApxCore, answer: string | undefined, staleFiles?: string[]) {
 	const written: string[] = [];
 	const core = {
 		...real,
-		renderDeadCodeReport: (_result: unknown, options: { manifestDir?: string }) => options.manifestDir
+		renderDeadCodeReport: (result: { staleFiles?: string[] }, options: { manifestDir?: string }) => result.staleFiles?.length
+			? `DEAD REPORT\nStale: ${result.staleFiles.join(', ')}`
+			: options.manifestDir
 			? `DEAD REPORT\nManifest written to ${options.manifestDir}\nsf project deploy start`
 			: 'DEAD REPORT',
 		resolveOutputBase: async () => '/project/generated-files',
 		writeDeadCodeManifest: async (_result: unknown, outputBase: string) => {
 			written.push(outputBase);
-			return { manifestDir: join(outputBase, 'dead-code'), manifestFiles: ['package.xml'] };
+			return staleFiles ? { staleFiles } : { manifestDir: join(outputBase, 'dead-code'), manifestFiles: ['package.xml'] };
 		},
 		useCases: {
 			...real.useCases,

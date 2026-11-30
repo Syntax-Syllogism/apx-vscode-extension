@@ -7,7 +7,6 @@ import { loadApxCore } from '../core/load';
 import { pickFolder } from '../input/filePicker';
 import { prioritizeOrgChoices } from '../input/orgPicker';
 import { pickOutputDirectory } from '../input/outputDirPicker';
-import { showWorkspaceQuickPick } from '../input/workspaceQuickPick';
 import { buildCommands } from '../registry/commands';
 import { ApxCommandsProvider } from '../tree/apxCommandsProvider';
 import { withOpenDialog, withQuickPick, withWarningMessage, withWorkspaceFolders } from './helpers';
@@ -49,38 +48,6 @@ suite('Apx pickers and tree', () => {
 		});
 
 		assert.deepStrictEqual(warnings, ['Choose a folder inside the current workspace.']);
-	});
-
-	test('showWorkspaceQuickPick injects last-used first, deduplicates, and returns undefined on cancel', async () => {
-		const capturedItems: vscode.QuickPickItem[][] = [];
-		await withQuickPick((items) => {
-			capturedItems.push([...items]);
-			return items[0];
-		}, async () => {
-			const result = await showWorkspaceQuickPick({
-				items: [
-					{ label: 'force-app', value: 'force-app' },
-					{ label: 'force-app duplicate', value: 'force-app' },
-					{ label: 'generated-files', value: 'generated-files' },
-				],
-				lastValue: 'force-app',
-				placeHolder: 'Pick a folder',
-			});
-			assert.strictEqual(result, 'force-app');
-		});
-
-		assert.deepStrictEqual(capturedItems[0].map((item) => (item as unknown as { value: string }).value), [
-			'force-app',
-			'generated-files',
-		]);
-
-		await withQuickPick(() => undefined, async () => {
-			const result = await showWorkspaceQuickPick({
-				items: [{ label: 'force-app', value: 'force-app' }],
-				placeHolder: 'Pick a folder',
-			});
-			assert.strictEqual(result, undefined);
-		});
 	});
 
 	test('pickOutputDirectory shows Quick Pick with default as first item', async () => {

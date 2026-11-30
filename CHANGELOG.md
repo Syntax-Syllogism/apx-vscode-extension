@@ -4,11 +4,23 @@ All notable changes to the "apx-ext" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.3.0] - 2026-11-30
+
+### Fixed
+
+- Updated the bundled apx-core engine to 0.4.0 and resolved outstanding extension tech debt
+
 ## [0.2.2] - 2026-11-23
 
 ### Fixed
 
 - Package repository links now point to the apx-vscode-extension repository
+
+## [0.2.1] - 2026-11-17
+
+### Changed
+
+- Updated dependencies
 
 ## [0.2.0] - 2026-10-01
 
