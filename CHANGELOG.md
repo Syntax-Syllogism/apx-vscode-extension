@@ -4,6 +4,12 @@ All notable changes to the "apx-ext" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.3.1] - 2026-12-15
+
+### Changed
+
+- Pinned the in-process apx-core engine to version 0.4.1
+
 ## [0.3.0] - 2026-11-30
 
 ### Fixed
