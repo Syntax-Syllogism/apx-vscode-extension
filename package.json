@@ -2,7 +2,7 @@
   "name": "apx-ext",
   "displayName": "Apx",
   "description": "Guided Apex generation and dead-code analysis powered by apx-core.",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": "syntax-syllogism",
   "author": "Jake Richter <j.p.richter@gmail.com>",
   "license": "MIT",
@@ -138,7 +138,7 @@
     "@types/vscode": "1.125.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^3.9.2",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.13.0",
     "husky": "^9.1.7",
@@ -149,12 +149,31 @@
     "typescript-eslint": "^8.71.2"
   },
   "overrides": {
-    "diff": "^8.0.4",
-    "serialize-javascript": "^7.0.6"
+    "diff": "8.0.4",
+    "serialize-javascript": "7.1.5",
+    "katex": "0.18.10",
+    "@vscode/test-cli": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.22"
+    },
+    "@vscode/vsce": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.22"
+    },
+    "mocha": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.22"
+    },
+    "test-exclude": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.22"
+    },
+    "minimatch@^9": "11.0.22",
+    "minimatch@^10": "11.0.22"
   },
   "dependencies": {
     "@salesforce/core": "^9",
-    "@syntax-syllogism/apx-core": "0.4.1",
+    "@syntax-syllogism/apx-core": "0.5.0",
     "zod": "^4"
   }
 }

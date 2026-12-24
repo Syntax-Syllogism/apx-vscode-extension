@@ -4,6 +4,30 @@ All notable changes to the "apx-ext" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [Unreleased]
+
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- The dead-code report lists the classes left out of a destructive manifest, and what still refers to each
+
+### Changed
+
+- Updated the bundled apx-core engine to 0.5.0
+- Apex type names and prefixes with consecutive or trailing underscores (such as `Foo__Bar`, `Foo_`, and `ax_`) are now rejected; Apex does not allow them, but earlier versions accepted them
+
+### Fixed
+
+- Dead-code analysis no longer proposes deleting classes that are reached only through `PlatformEvents_Subscription__mdt`, or through an entry-point interface inherited from a parent class
+- Truncated dependency data no longer lets dead-code analysis delete tests that cover live classes
+- A test shared by several unused classes no longer keeps them all alive
+- Long object names no longer block domain and unit-of-work generation
+
+### Security
+
+- Patched vulnerable transitive dependencies
+
 ## [0.3.1] - 2026-12-15
 
 ### Changed
