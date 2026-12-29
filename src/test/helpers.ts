@@ -40,6 +40,19 @@ export async function withQuickPick(
 	}
 }
 
+export async function withCreateQuickPick<T extends vscode.QuickPickItem>(
+	factory: () => vscode.QuickPick<T>,
+	task: () => Promise<void>,
+): Promise<void> {
+	const original = vscode.window.createQuickPick;
+	(vscode.window as unknown as { createQuickPick: unknown }).createQuickPick = factory;
+	try {
+		await task();
+	} finally {
+		vscode.window.createQuickPick = original;
+	}
+}
+
 export async function withWarningMessage(handler: (message: string) => Thenable<string | undefined>, task: () => Promise<void>): Promise<void> {
 	const original = vscode.window.showWarningMessage;
 	vscode.window.showWarningMessage = handler as typeof vscode.window.showWarningMessage;

@@ -2,7 +2,7 @@
   "name": "apx-ext",
   "displayName": "Apx",
   "description": "Guided Apex generation and dead-code analysis powered by apx-core.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "syntax-syllogism",
   "author": "Jake Richter <j.p.richter@gmail.com>",
   "license": "MIT",
@@ -30,7 +30,6 @@
   ],
   "activationEvents": [
     "workspaceContains:sfdx-project.json",
-    "workspaceContains:**/.sf/config.json",
     "onView:apxCommands"
   ],
   "main": "./dist/extension.js",
@@ -113,10 +112,10 @@
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
     "package": "npm run check-types && npm run lint && node esbuild.js --production",
-    "package:vsix": "npm run package && vsce package --no-dependencies",
+    "package:vsix": "npm run package && npm run check:vsix && vsce package --no-dependencies",
     "compile-tests": "tsc -p . --outDir out",
     "watch-tests": "tsc -p . -w --outDir out",
-    "pretest": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\" && npm run compile-tests && node esbuild.js",
+    "pretest": "npm run check:vscode-floor && npm run test:vsce-parity && npm run test:overrides-docs && node -e \"require('fs').rmSync('out',{recursive:true,force:true})\" && npm run compile-tests && node esbuild.js",
     "prepare": "husky",
     "check-types": "tsc --noEmit",
     "lint": "eslint src",
@@ -126,6 +125,11 @@
     "sync:contributes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/sync-contributes.mjs",
     "test:min": "vscode-test --label min",
     "test:stable": "vscode-test --label stable",
+    "test:vscode-floor": "node --test scripts/vscode-engine.test.mjs",
+    "test:vsce-parity": "node --test scripts/vsce-parity.test.mjs",
+    "test:overrides-docs": "node --test scripts/overrides-docs.test.mjs",
+    "check:vscode-floor": "node scripts/check-vscode-floor.mjs",
+    "check:vsce-parity": "node scripts/check-vsce-parity.mjs",
     "smoke:vsix": "npm run compile-tests && node scripts/smoke-vsix.mjs",
     "check:vsix": "node scripts/check-vsix-contents.mjs"
   },
@@ -157,15 +161,6 @@
       "minimatch": "11.0.22"
     },
     "@vscode/vsce": {
-      "glob": "14.0.6",
-      "minimatch": "11.0.22"
-    },
-    "mocha": {
-      "glob": "14.0.6",
-      "minimatch": "11.0.22"
-    },
-    "test-exclude": {
-      "glob": "14.0.6",
       "minimatch": "11.0.22"
     },
     "minimatch@^9": "11.0.22",
@@ -173,7 +168,7 @@
   },
   "dependencies": {
     "@salesforce/core": "^9",
-    "@syntax-syllogism/apx-core": "0.5.0",
+    "@syntax-syllogism/apx-core": "0.7.0",
     "zod": "^4"
   }
 }

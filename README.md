@@ -32,7 +32,7 @@ Apx is a VS Code extension for guided Apex Enterprise Pattern (AEP) work without
 ## Requirements
 
 - VS Code 1.125 or later.
-- A folder containing `sfdx-project.json` open in the workspace.
+- A Salesforce DX project open as a workspace folder, with `sfdx-project.json` at its root. Projects nested in subfolders are not discovered; open the project folder itself or add it to the workspace.
 - For org-backed commands, an org authorized on this machine (for example with `sf org login web`). The Salesforce CLI itself is not required to run the extension.
 
 ## Extension Settings

@@ -4,6 +4,7 @@ import { loadSfCore, type SfCore } from './load';
 export interface OrgChoice {
 	label: string;
 	value: string;
+	username?: string;
 	description?: string;
 }
 
@@ -19,7 +20,7 @@ export function authorizationChoices(authorizations: readonly OrgAuthorization[]
 		const alias = auth.aliases?.[0];
 		const value = alias ?? auth.username;
 		const details = [defaultOrg === value || defaultOrg === auth.username ? 'default' : undefined, auth.isExpired === true ? 'expired' : undefined].filter(Boolean);
-		return { label: alias ? `${alias} (${auth.username})` : auth.username, value, description: details.join(', ') || undefined };
+		return { label: alias ? `${alias} (${auth.username})` : auth.username, value, username: auth.username, description: details.join(', ') || undefined };
 	});
 }
 

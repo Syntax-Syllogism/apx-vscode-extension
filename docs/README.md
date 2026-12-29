@@ -23,6 +23,7 @@ New to the codebase? Start here:
 - **[Testing Guide](testing.md)** — How to write and run tests
 - **[Packaging and Marketplace](packaging.md)** — Bundle, VSIX checks, smoke tests and release jobs
 - **[Extending the Extension](extending.md)** — Detailed guide to adding new commands, inputs, and customizations
+- **[Dependency Overrides](dependencies.md)** — Why each `glob`/`minimatch` override exists and when to drop it
 
 ## Development Setup
 
@@ -63,6 +64,15 @@ npm run lint               # Code linting
 npm run package            # Build for distribution
 npm run package:vsix       # Create .vsix file for VS Code Marketplace
 
+# Verification
+npm run check:vsix         # Check files selected for packaging
+npm run smoke:vsix         # Test an unpacked VSIX
+npm run test:vscode-floor  # Test VS Code engine-floor parity logic
+npm run check:vscode-floor # Check engine-floor parity across package.json, types, test config and smoke test
+npm run test:vsce-parity   # Test publish vsce lockfile and override parity logic
+npm run check:vsce-parity  # Check .github/vsce vsce lockfile and overrides match the root package
+npm run test:overrides-docs # Check the dependency override table matches package.json
+
 # Maintenance
 npm run sync:contributes   # Rewrite package.json contributes.commands from apx-core descriptors
 ```
@@ -71,7 +81,7 @@ npm run sync:contributes   # Rewrite package.json contributes.commands from apx-
 
 1. Press **F5** to launch the Extension Development Host
 2. In the new VS Code window, open a Salesforce project folder
-3. Commands appear in the Command Palette (Ctrl+Shift+P) prefixed with "Apx"
+3. Commands appear in the Command Palette (Ctrl+Shift+P) with the "SF Apx:" prefix
 4. Use the Apx sidebar (left activity bar) to browse commands
 5. Open VS Code's Debug Console (Ctrl+J) to see logs
 
@@ -82,7 +92,7 @@ apx-vscode-extension/
   src/
     extension.ts                # Extension entry point
     commands/                   # Project selection, org preflight and command orchestration
-      runCommand.ts             # Injectable command handler and login action
+      runCommand.ts             # Injectable command handler
     input/                      # Input gathering (pickers, etc.)
       gatherInputs.ts          # Main input orchestrator
       orgPicker.ts             # Org selection picker
@@ -91,6 +101,7 @@ apx-vscode-extension/
       outputDirPicker.ts       # Directory selection picker
     core/                      # In-process apx-core and @salesforce/core
       load.ts                  # Lazy, memoized dynamic imports
+      login.ts                 # Salesforce login terminal action
       orgService.ts            # Org listing, connections, auth invalidation
     registry/                  # Command definitions
       types.ts                 # TypeScript interfaces
@@ -101,18 +112,28 @@ apx-vscode-extension/
       render.ts                # Output-channel glue around apx-core renderers
     tree/                      # Sidebar UI
       apxCommandsProvider.ts  # Tree view implementation
+    smoke/
+      bundle.smoke.ts          # Packaged-VSIX smoke test entry
     util/
       memento.ts              # Last-value persistence
     test/
       extension.test.ts       # Registry, input and runner tests (core stubbed)
       pickers.test.ts         # Picker and tree view tests
       regressions.test.ts     # Org, orchestration, input, cancellation and runtime regressions
+      vsixContents.test.ts    # check-vsix-contents script tests
       helpers.ts              # VS Code API stubs and in-memory fakes
   
   scripts/
     sync-contributes.mjs      # Rewrites package.json contributes.commands
     check-vsix-contents.mjs   # Checks shipping file allowlist
     smoke-vsix.mjs            # Exercises an isolated unpacked VSIX
+    check-vscode-floor.mjs    # Verifies the VS Code engine-floor parity
+    vscode-engine.mjs         # Shared engine-floor parity helpers
+    vscode-engine.test.mjs    # Node tests for engine-floor parity
+    check-vsce-parity.mjs     # Verifies publish vsce lockfile and override parity
+    vsce-parity.mjs           # Shared publish vsce parity helpers
+    vsce-parity.test.mjs      # Node tests for publish vsce parity
+    overrides-docs.test.mjs   # Checks docs/dependencies.md against package.json overrides
   
   docs/                        # This documentation
     README.md                 # Documentation index
@@ -123,11 +144,14 @@ apx-vscode-extension/
     extending.md              # Extension guide
     testing.md                # Testing guide
     packaging.md              # Bundle, VSIX verification and Marketplace jobs
+    dependencies.md           # Dependency override reasons and removal conditions
   
   .github/
+    vsce/                      # Locked Marketplace publish toolchain
     workflows/
       ci.yml                  # CI/CD pipeline
-  
+      marketplace.yml         # Marketplace release publication
+
   media/
     apx.svg                  # Sidebar icon
     apx-logo.png             # Marketplace logo
@@ -191,7 +215,7 @@ Labels, summaries, placeholders, exclusive groups and `dependsOn` come from apx-
 
 1. Launch Extension Development Host (F5)
 2. Open a Salesforce project folder
-3. Cmd+Shift+P → "Apx: " → Pick a command
+3. Cmd+Shift+P → "SF Apx: " → Pick a command
 4. Answer prompts
 5. See output in Apx Output Channel
 
@@ -203,9 +227,11 @@ Or debug from VS Code's Testing view with the Extension Test Runner (set a break
 
 ## Release Process
 
-Maintainers cut releases from the release branch. Publishing a GitHub Release
-runs `marketplace.yml`, which builds and tests the extension, verifies the packaged
-VSIX, publishes it to the VS Code Marketplace, and attaches it to the release.
+Maintainers release from the private repository with the maintainer release tooling,
+which pushes the public release branch and tag and creates a GitHub Release. Publishing
+that GitHub Release runs `marketplace.yml` (see [packaging.md](packaging.md#ci-and-marketplace-jobs)),
+which builds and tests the extension, verifies the packaged VSIX, publishes it to the
+VS Code Marketplace, and attaches it to the release.
 
 ## Troubleshooting
 
@@ -247,4 +273,4 @@ Open an issue on [GitHub](https://github.com/Syntax-Syllogism/apx-vscode-extensi
 
 ---
 
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-28

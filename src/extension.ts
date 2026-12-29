@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { loadApxCore, retryableLoader } from './core/load';
+import { login } from './core/login';
 import { createOrgService } from './core/orgService';
 import { runCommand } from './commands/runCommand';
 export { findProjectRoots } from './commands/runCommand';
@@ -37,6 +38,7 @@ export function activate(context: vscode.ExtensionContext): unknown {
 		showInformationMessage: vscode.window.showInformationMessage,
 		showWarningMessage: vscode.window.showWarningMessage,
 		showErrorMessage: vscode.window.showErrorMessage,
+		login: () => login(),
 		dirtyDocuments: () => vscode.workspace.textDocuments.filter((document) => document.isDirty && document.uri.scheme === 'file').map((document) => document.uri.fsPath),
 	});
 

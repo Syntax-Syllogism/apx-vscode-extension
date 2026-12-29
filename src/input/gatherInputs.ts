@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import type { OrgChoice, OrgService } from '../core/orgService';
 import type { CommandDef, InputDef } from '../registry/types';
 import { LastValueStore } from '../util/memento';
-import { pickFile } from './filePicker';
+import { pickFile, REJECTED_FOLDER, type FolderPick } from './filePicker';
 import { NO_ORG, pickOrg } from './orgPicker';
 import { pickOutputDirectory, type PickOutputDirectoryOptions } from './outputDirPicker';
 
@@ -15,9 +15,9 @@ export interface GatheredInputs {
 
 export interface InputApi {
 	/** Resolves to an org value, {@link NO_ORG} for "(none)", or undefined on cancel. */
-	pickOrg(lastValue: string | undefined, optional: boolean, projectRoot?: string): Promise<string | undefined>;
+	pickOrg(lastValue: string | undefined, optional: boolean, projectRoot?: string, fallbackValue?: string): Promise<string | undefined>;
 	pickFile(label: string, defaultDirectory?: string): Promise<string | undefined>;
-	pickOutputDirectory(options: PickOutputDirectoryOptions): Promise<string | undefined>;
+	pickOutputDirectory(options: PickOutputDirectoryOptions): Promise<FolderPick>;
 	showInputBox(options: vscode.InputBoxOptions): Thenable<string | undefined>;
 	showQuickPick<T extends vscode.QuickPickItem>(items: readonly T[], options?: vscode.QuickPickOptions): Thenable<T | undefined>;
 	showBooleanPick(items: readonly BooleanPick[], placeHolder: string): Thenable<readonly BooleanPick[] | undefined>;
@@ -34,7 +34,7 @@ const MAX_VALIDATION_ATTEMPTS = 5;
 
 export function createVsCodeInputApi(orgs: OrgService, choices?: Promise<OrgChoice[]>): InputApi {
 	return {
-		pickOrg: (lastValue, optional, projectRoot) => pickOrg(orgs, lastValue, optional, projectRoot, choices),
+		pickOrg: (lastValue, optional, projectRoot, fallbackValue) => pickOrg(orgs, lastValue, optional, projectRoot, choices, fallbackValue),
 		pickFile,
 		pickOutputDirectory,
 		showInputBox: (options) => vscode.window.showInputBox(options),
@@ -116,32 +116,37 @@ async function gatherBooleans(command: CommandDef, inputs: readonly InputDef[], 
 	return true;
 }
 
-/** Returns false only when gathering should stop (a required value was cancelled). */
+/** Returns false only when gathering should stop (a required value was cancelled or a folder was rejected). */
 async function gatherOne(command: CommandDef, input: InputDef, gathered: GatheredInputs, store: LastValueStore, api: InputApi, projectRoot: string | undefined, required: boolean): Promise<boolean> {
-	const lastValue = store.get(command.coreId, input.key);
+	const lastValue = store.get(command.coreId, input.key, input.kind === 'org' ? projectRoot : undefined);
 	let value: string | undefined;
 	switch (input.kind) {
 		case 'org': {
-			const preferred = lastValue ?? (vscode.workspace.getConfiguration('apx', projectRoot ? vscode.Uri.file(projectRoot) : undefined).get<string>('defaultTargetOrg') || undefined);
-			const org = await api.pickOrg(preferred, !required, projectRoot);
+			const defaultOrg = vscode.workspace.getConfiguration('apx', projectRoot ? vscode.Uri.file(projectRoot) : undefined).get<string>('defaultTargetOrg') || undefined;
+			const preferred = lastValue ?? defaultOrg;
+			const org = await api.pickOrg(preferred, !required, projectRoot, lastValue !== undefined ? defaultOrg : undefined);
 			if (org === undefined) { return false; }
 			if (org === NO_ORG) {
 				gathered.display.push(`${input.label}: (none)`);
 				return true;
 			}
-			await store.set(command.coreId, input.key, org);
+			await store.set(command.coreId, input.key, org, projectRoot);
 			gathered.org = org;
 			gathered.display.push(`${input.label}: ${org}`);
 			return true;
 		}
-		case 'folder':
-			value = await api.pickOutputDirectory({
+		case 'folder': {
+			const folder = await api.pickOutputDirectory({
 				label: input.summary ?? input.label,
 				defaultValue: typeof input.default === 'string' ? input.default : undefined,
 				lastValue,
 				workspaceRoot: projectRoot,
 			});
+			// Never skip an optional folder here: the default would be written instead of the user's choice.
+			if (folder === REJECTED_FOLDER) { return false; }
+			value = folder;
 			break;
+		}
 		case 'file':
 			value = await api.pickFile(input.summary ?? input.label, projectRoot);
 			break;

@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { pickFolder } from './filePicker';
+import { pickFolder, type FolderPick } from './filePicker';
 import { showWorkspaceQuickPick, type WorkspaceQuickPickItem } from './workspaceQuickPick';
 
 export type OutputDirectoryChoice = WorkspaceQuickPickItem;
@@ -17,7 +17,7 @@ export interface PickOutputDirectoryOptions {
 const NOISE_DIRS = new Set(['.git', '.sf', '.sfdx', 'node_modules', 'dist', 'out', 'coverage', '.vscode']);
 const CUSTOM_FOLDER_VALUE = '__apx_choose_different_folder__';
 
-export async function pickOutputDirectory(options: PickOutputDirectoryOptions): Promise<string | undefined> {
+export async function pickOutputDirectory(options: PickOutputDirectoryOptions): Promise<FolderPick> {
 	const { label, defaultValue, lastValue } = options;
 	const workspaceRoot = options.workspaceRoot ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 

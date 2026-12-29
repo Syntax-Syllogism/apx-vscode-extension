@@ -6,6 +6,20 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+### Changed
+
+- Updated the bundled `apx-core` engine from 0.5.0 to 0.7.0 (adds DI-risk exclusions, eight more entry-point interfaces, `removalGroups`, concurrency options, and paired-test manifest fixes)
+- Drop the build-toolchain `glob`/`minimatch` overrides that have no effect and document why the rest remain
+
+### Fixed
+
+- Input gathering now cancels when the chosen output folder is outside the project, instead of writing to the default folder
+- Extension activation now matches root-only project discovery, so nested `.sf/config.json` files no longer trigger activation
+- Preferred Salesforce orgs are now resolved per project
+- The VSIX now ships only runtime files, and packaging fails when referenced icons are missing or build output is stale
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

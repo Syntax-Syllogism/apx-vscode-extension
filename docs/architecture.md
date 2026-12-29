@@ -6,10 +6,10 @@ Apx is a VS Code extension that runs [`@syntax-syllogism/apx-core`](https://gith
 
 When a user executes an Apx command from the Command Palette or sidebar:
 
-1. **Activation** — `activate()` creates the output channel, the org service, and the tree view. apx-core and `@salesforce/core` are loaded lazily; the tree fills in once apx-core resolves.
+1. **Activation** — `activate()` creates the output channel, the org service, and the tree view. apx-core is loaded in the background at activation, and the command registry is built once it resolves; `@salesforce/core` is loaded lazily on first org use. The tree fills in once apx-core resolves.
 2. **Project root** — The workspace folder containing `sfdx-project.json` is used (with a picker when there are several). Without one, the command stops with an error before any prompting.
 3. **Input gathering** — Inputs are derived from the use case's zod options schema and `uiHints`, collected through VS Code pickers, and validated with `safeParse` (invalid fields are asked again).
-4. **Execution** — The runner calls the use case directly with a `@salesforce/core` `Connection`, an `AbortSignal`, and a progress callback.
+4. **Execution** — The runner calls the use case directly with a `@salesforce/core` `Connection` when an org is selected, an `AbortSignal`, and a progress callback.
 5. **Feedback** — Write use cases show a file preview and an Apply / Overwrite modal before writing. Read use cases write their report to the `Apx` output channel.
 
 ## Components
@@ -24,12 +24,13 @@ When a user executes an Apx command from the Command Palette or sidebar:
 - `runCommand(deps, commandId)` takes an apx-core descriptor id and injectable UI, workspace, org service, registry, runner, store and output dependencies.
 - Finds workspace roots containing `sfdx-project.json` (`findProjectRoots`) and asks which to use when there are several.
 - Lists orgs once per command under a loading notification, scoped to the chosen project, and reuses that result for the empty-org check and picker. Org-less commands skip listing.
-- For commands whose org is `required`, checks that at least one org is authorized and otherwise offers a terminal running `sf org login web`. The runner also uses this login action after auth errors.
+- For commands whose org is `required`, checks that at least one org is authorized and otherwise offers a terminal running `sf org login web` through `login` in `src/core/login.ts`. The runner receives the same login action through its dependencies and uses it after auth errors.
 - Wires `gatherInputs` → `CommandRunner.run`. Missing command definitions are logged; command failures offer **Show Output**.
 
-### Core Loading (`src/core/load.ts`, `src/core/orgService.ts`)
+### Core Loading (`src/core/load.ts`, `src/core/orgService.ts`, `src/core/login.ts`)
 
 - `loadApxCore()` and `loadSfCore()` cache successful dynamic imports through `retryableLoader`; concurrent callers share the in-flight promise, and failures clear it for retry. esbuild bundles both packages into the shipping extension.
+- `login(window = vscode.window)` opens a terminal and runs `sf org login web`. Command orchestration and the runner use it without the runner depending on the command layer.
 - `createOrgService(load = loadSfCore)` accepts an injectable loader. `listOrgs(projectRoot?)` refreshes Salesforce state and project-scoped config, resolves the configured `target-org` alias, and marks default and expired authorizations while omitting errored entries.
 - Alias resolution refreshes Salesforce state each time. Connections are cached by resolved username; `invalidate(aliasOrUsername)` removes that username's cached connection.
 
@@ -65,7 +66,7 @@ See [command-runner.md](command-runner.md).
 ### Last-Value Persistence (`src/util/memento.ts`)
 
 - `LastValueStore` wraps VS Code's workspace Memento.
-- Keys are `apx.last.<descriptorId>.<optionKey>` (for example `apx.last.generate-selector.sobject`). Values stored by 0.1.x under flag names are no longer read.
+- Keys are `apx.last.<descriptorId>.<optionKey>` (for example `apx.last.generate-selector.sobject`), with `.<projectRoot>` appended for project-scoped values such as remembered orgs. Values stored by 0.1.x under flag names are no longer read.
 
 ## Data Flow
 
@@ -89,9 +90,12 @@ User triggers command
 
 The extension activates when:
 
-- The workspace contains `sfdx-project.json`
-- The workspace contains `.sf/config.json`
+- A workspace folder has `sfdx-project.json` at its root
 - The user opens the Apx commands sidebar view
+
+Project discovery (`findProjectRoots`) is also workspace-root only. A project
+nested in a subfolder, for example inside a monorepo, is not discovered; open the
+project folder itself, or add it as a workspace folder.
 
 ### Subscription Management
 
@@ -101,7 +105,7 @@ All event listeners and resources are registered into `context.subscriptions`, s
 
 ### In-Process Core
 
-Running apx-core in the extension host removes the `sf` process startup cost from every command, lets the extension preview files before writing them, and gives structured errors and progress instead of parsed CLI output. The extension requires VS Code 1.125 or later (Node 22 in the extension host).
+Running apx-core in the extension host removes the `sf` process startup cost from every command, lets the extension preview files before writing them, and gives structured errors and progress instead of parsed CLI output. The extension requires VS Code 1.125 or later (Node 22+ in the extension host; the minimum test host currently reports Node 24.15.0).
 
 ### Descriptors as the Source of Truth
 

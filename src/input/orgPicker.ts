@@ -8,7 +8,7 @@ interface OrgPickItem extends vscode.QuickPickItem {
 	value: string;
 }
 
-export async function pickOrg(orgs: OrgService, lastValue: string | undefined, optional: boolean, projectRoot?: string, listing?: Promise<OrgChoice[]>): Promise<string | undefined> {
+export async function pickOrg(orgs: OrgService, lastValue: string | undefined, optional: boolean, projectRoot?: string, listing?: Promise<OrgChoice[]>, fallbackValue?: string): Promise<string | undefined> {
 	const picker = vscode.window.createQuickPick<OrgPickItem>();
 	picker.busy = true;
 	picker.ignoreFocusOut = true;
@@ -22,7 +22,7 @@ export async function pickOrg(orgs: OrgService, lastValue: string | undefined, o
 	});
 	picker.show();
 	try {
-		const choices: OrgPickItem[] = prioritizeOrgChoices(await (listing ?? orgs.listOrgs(projectRoot)), lastValue);
+		const choices: OrgPickItem[] = prioritizeOrgChoices(await (listing ?? orgs.listOrgs(projectRoot)), lastValue, fallbackValue);
 		if (optional) { choices.push({ label: '(none)', description: 'Run without a Salesforce org', value: NO_ORG }); }
 		picker.items = choices;
 		picker.busy = false;
@@ -34,7 +34,17 @@ export async function pickOrg(orgs: OrgService, lastValue: string | undefined, o
 	}
 }
 
-export function prioritizeOrgChoices(choices: readonly OrgChoice[], lastValue?: string): OrgChoice[] {
-	const preferred = (choice: OrgChoice): boolean => lastValue ? choice.value === lastValue : Boolean(choice.description?.split(', ').includes('default'));
+function matchesOrg(choice: OrgChoice, value: string | undefined): boolean {
+	return value !== undefined && (choice.value === value || choice.username === value);
+}
+
+export function prioritizeOrgChoices(choices: readonly OrgChoice[], lastValue?: string, fallbackValue?: string): OrgChoice[] {
+	const matchesLast = (choice: OrgChoice): boolean => matchesOrg(choice, lastValue);
+	const matchesFallback = (choice: OrgChoice): boolean => matchesOrg(choice, fallbackValue);
+	const preferred = choices.some(matchesLast)
+		? matchesLast
+		: choices.some(matchesFallback)
+			? matchesFallback
+			: (choice: OrgChoice): boolean => Boolean(choice.description?.split(', ').includes('default'));
 	return [...choices].sort((left, right) => Number(preferred(right)) - Number(preferred(left)));
 }

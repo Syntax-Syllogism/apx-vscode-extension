@@ -4,12 +4,13 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import * as vscode from 'vscode';
 import { loadApxCore } from '../core/load';
-import { pickFolder } from '../input/filePicker';
-import { prioritizeOrgChoices } from '../input/orgPicker';
+import type { OrgChoice, OrgService } from '../core/orgService';
+import { pickFolder, REJECTED_FOLDER } from '../input/filePicker';
+import { NO_ORG, pickOrg, prioritizeOrgChoices } from '../input/orgPicker';
 import { pickOutputDirectory } from '../input/outputDirPicker';
 import { buildCommands } from '../registry/commands';
 import { ApxCommandsProvider } from '../tree/apxCommandsProvider';
-import { withOpenDialog, withQuickPick, withWarningMessage, withWorkspaceFolders } from './helpers';
+import { withCreateQuickPick, withOpenDialog, withQuickPick, withWarningMessage, withWorkspaceFolders } from './helpers';
 
 suite('Apx pickers and tree', () => {
 	test('prioritizeOrgChoices moves the last-used org first without changing cancel semantics', () => {
@@ -20,6 +21,80 @@ suite('Apx pickers and tree', () => {
 
 		assert.deepStrictEqual(prioritizeOrgChoices(choices, 'two').map((choice) => choice.value), ['two', 'one']);
 		assert.deepStrictEqual(prioritizeOrgChoices(choices).map((choice) => choice.value), ['one', 'two']);
+	});
+
+	test('pickOrg prioritizes an alias choice when the preferred value is its username', async () => {
+		const picker = stubQuickPick<OrgPickItem>();
+		await withCreateQuickPick(() => picker.picker, async () => {
+			const pending = pickOrg(stubOrgService(), 'one', false, '/project', Promise.resolve([
+				{ label: 'two', value: 'two', username: 'two' },
+				{ label: 'dev (one)', value: 'dev', username: 'one' },
+			]));
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.strictEqual(picker.picker.busy, false);
+			assert.deepStrictEqual(picker.picker.items.map((item) => item.value), ['dev', 'two']);
+			picker.setSelected([picker.picker.items[0]]);
+			picker.accept();
+			assert.strictEqual(await pending, 'dev');
+		});
+	});
+
+	test('pickOrg ignores accept while busy and returns the accepted choice once loaded', async () => {
+		let resolveListing!: (choices: OrgChoice[]) => void;
+		const listing = new Promise<OrgChoice[]>((resolve) => { resolveListing = resolve; });
+		const picker = stubQuickPick<OrgPickItem>();
+		const orgs = stubOrgService();
+		await withCreateQuickPick(() => picker.picker, async () => {
+			const pending = pickOrg(orgs, 'dev', false, '/project', listing);
+			assert.strictEqual(picker.shown, true);
+			assert.strictEqual(picker.picker.busy, true);
+			assert.strictEqual(picker.picker.placeholder, 'Loading orgs…');
+			let settled = false;
+			void pending.then(() => { settled = true; });
+			const choice = { label: 'dev (dev@example.com)', value: 'dev' };
+			picker.setSelected([choice]);
+			picker.accept();
+			await Promise.resolve();
+			assert.strictEqual(settled, false);
+			resolveListing([choice]);
+			await Promise.resolve();
+			assert.strictEqual(picker.picker.busy, false);
+			assert.strictEqual(picker.picker.placeholder, 'Select a Salesforce org');
+			picker.accept();
+			assert.strictEqual(await pending, 'dev');
+			assert.strictEqual(picker.disposed, true);
+		});
+	});
+
+	test('pickOrg resolves undefined and disposes when the picker is hidden', async () => {
+		const picker = stubQuickPick<OrgPickItem>();
+		await withCreateQuickPick(() => picker.picker, async () => {
+			const pending = pickOrg(stubOrgService(), undefined, false, '/project', Promise.resolve([{ label: 'dev', value: 'dev' }]));
+			picker.hide();
+			assert.strictEqual(await pending, undefined);
+			assert.strictEqual(picker.disposed, true);
+		});
+	});
+
+	test('pickOrg offers "(none)" for optional orgs and returns NO_ORG when chosen', async () => {
+		const picker = stubQuickPick<OrgPickItem>();
+		await withCreateQuickPick(() => picker.picker, async () => {
+			const pending = pickOrg(stubOrgService(), undefined, true, '/project', Promise.resolve([
+				{ label: 'dev', value: 'dev', description: 'default' },
+			]));
+			await Promise.resolve();
+			assert.strictEqual(picker.picker.busy, false);
+			assert.strictEqual(picker.picker.placeholder, 'Select a Salesforce org (optional)');
+			assert.deepStrictEqual(picker.picker.items.map((item) => item.label), ['dev', '(none)']);
+			const none = picker.picker.items.find((item) => item.label === '(none)');
+			assert.ok(none);
+			assert.strictEqual(none.value, NO_ORG);
+			assert.strictEqual(none.description, 'Run without a Salesforce org');
+			picker.setSelected([none]);
+			picker.accept();
+			assert.strictEqual(await pending, NO_ORG);
+			assert.strictEqual(picker.disposed, true);
+		});
 	});
 
 	test('pickFolder returns project-relative paths and root as dot', async () => {
@@ -42,12 +117,20 @@ suite('Apx pickers and tree', () => {
 					warnings.push(message);
 					return undefined;
 				}, async () => {
-					assert.strictEqual(await pickFolder('Output folder'), undefined);
+					assert.strictEqual(await pickFolder('Output folder'), REJECTED_FOLDER);
 				});
 			});
 		});
 
 		assert.deepStrictEqual(warnings, ['Choose a folder inside the current workspace.']);
+	});
+
+	test('pickFolder returns undefined when the dialog is cancelled', async () => {
+		await withWorkspaceFolders(['/repo'], async () => {
+			await withOpenDialog(undefined, async () => {
+				assert.strictEqual(await pickFolder('Output folder'), undefined);
+			});
+		});
 	});
 
 	test('pickOutputDirectory shows Quick Pick with default as first item', async () => {
@@ -125,7 +208,7 @@ suite('Apx pickers and tree', () => {
 						return undefined;
 					}, async () => {
 						const result = await pickOutputDirectory({ label: 'Output folder', defaultValue: 'generated-files' });
-						assert.strictEqual(result, undefined);
+						assert.strictEqual(result, REJECTED_FOLDER);
 					});
 				});
 			});
@@ -233,3 +316,49 @@ suite('Apx pickers and tree', () => {
 		assert.deepStrictEqual(ids(groups[1]), ['apx.dead']);
 	});
 });
+
+interface OrgPickItem extends vscode.QuickPickItem {
+	value: string;
+}
+
+function stubOrgService(): OrgService {
+	return {
+		listOrgs: async () => [],
+		connect: async () => ({}) as never,
+		resolveUsername: async (value) => value,
+		invalidate: async () => undefined,
+	};
+}
+
+function stubQuickPick<T extends vscode.QuickPickItem>() {
+	const acceptListeners: (() => void)[] = [];
+	const hideListeners: (() => void)[] = [];
+	let shown = false;
+	let disposed = false;
+	const picker = {
+		busy: false,
+		ignoreFocusOut: false,
+		matchOnDescription: false,
+		placeholder: '',
+		items: [] as T[],
+		selectedItems: [] as T[],
+		onDidAccept: (listener: () => void) => {
+			acceptListeners.push(listener);
+			return { dispose: () => { const index = acceptListeners.indexOf(listener); if (index >= 0) { acceptListeners.splice(index, 1); } } };
+		},
+		onDidHide: (listener: () => void) => {
+			hideListeners.push(listener);
+			return { dispose: () => { const index = hideListeners.indexOf(listener); if (index >= 0) { hideListeners.splice(index, 1); } } };
+		},
+		show: () => { shown = true; },
+		dispose: () => { disposed = true; },
+	} as unknown as vscode.QuickPick<T>;
+	return {
+		picker,
+		get shown() { return shown; },
+		get disposed() { return disposed; },
+		setSelected(items: readonly T[]) { picker.selectedItems = [...items]; },
+		accept() { for (const listener of [...acceptListeners]) { listener(); } },
+		hide() { for (const listener of [...hideListeners]) { listener(); } },
+	};
+}

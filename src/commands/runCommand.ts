@@ -1,11 +1,14 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { login } from '../core/login';
 import type { OrgService } from '../core/orgService';
 import { createVsCodeInputApi, gatherInputs, type InputApi } from '../input/gatherInputs';
 import type { CommandDef } from '../registry/types';
 import type { CommandRunner } from '../runner/commandRunner';
 import type { LastValueStore } from '../util/memento';
+
+export { login };
 
 export interface RunCommandDeps {
 	window: Pick<typeof vscode.window, 'showErrorMessage' | 'showWarningMessage' | 'createTerminal' | 'showQuickPick' | 'withProgress'>;
@@ -16,12 +19,6 @@ export interface RunCommandDeps {
 	store: LastValueStore;
 	output: vscode.OutputChannel;
 	inputApi?: InputApi;
-}
-
-export function login(window: Pick<typeof vscode.window, 'createTerminal'> = vscode.window): void {
-	const terminal = window.createTerminal('Salesforce login');
-	terminal.show();
-	terminal.sendText('sf org login web');
 }
 
 export async function runCommand(deps: RunCommandDeps, commandId: string): Promise<void> {

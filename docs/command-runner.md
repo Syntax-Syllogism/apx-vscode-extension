@@ -42,7 +42,7 @@ Cancel aborts an `AbortController` whose signal is passed to the use case. Use c
 ## Errors
 
 - **Expired session** — when a call fails with `INVALID_SESSION_ID` or `RefreshTokenAuthError` and an org was chosen, the runner calls `orgs.invalidate(org)`, reconnects, and retries once.
-- **Everything else** — `describeError(error)` provides the title and detail, written to the output channel; the notification shows the title and offers **Show Output**. Auth errors add the hint "Re-authenticate with `sf org login web`, then try again." in the notification and offer **Log In**, which opens a terminal running `sf org login web`. Stacks are logged for non-`ApxError` failures.
+- **Everything else** — `describeError(error)` provides the title and detail, written to the output channel; the notification shows the title and offers **Show Output**. Auth errors add the hint "Re-authenticate with `sf org login web`, then try again." in the notification and offer **Log In**, which invokes the injected `login` dependency (in production, `src/core/login.ts` opens a terminal running `sf org login web`). Stacks are logged for non-`ApxError` failures.
 
 ## Dependencies (`RunnerDeps`)
 
@@ -57,10 +57,11 @@ interface RunnerDeps {
   showErrorMessage: typeof vscode.window.showErrorMessage;
   setStatusBarMessage?: (text: string, hideAfterTimeout: number) => unknown;
   executeCommand?: typeof vscode.commands.executeCommand;
+  login: () => void;                         // opens the Salesforce login terminal
   dirtyDocuments?: () => readonly string[];  // absolute paths of unsaved open editors
 }
 ```
 
 ## Testing
 
-Runner tests in `src/test/extension.test.ts` spread the real apx-core module and replace `useCases[id].plan/apply/run`, the renderers and `writeDeadCodeManifest` with stubs. `OrgService` and the VS Code message functions are fakes that record their calls. See [testing.md](testing.md).
+Runner tests in `src/test/extension.test.ts` spread the real apx-core module and replace `useCases[id].plan/apply/run`, the renderers and `writeDeadCodeManifest` with stubs. `OrgService`, the login action and the VS Code message functions are fakes that record their calls. See [testing.md](testing.md).

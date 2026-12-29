@@ -1,9 +1,9 @@
 import * as assert from 'assert';
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import * as vscode from 'vscode';
-import type { GenerationPreview } from '@syntax-syllogism/apx-core' with { 'resolution-mode': 'import' };
+import type { DeadUseCaseResult, GenerationPreview } from '@syntax-syllogism/apx-core' with { 'resolution-mode': 'import' };
 import { findProjectRoots } from '../extension';
 import { loadApxCore, type ApxCore } from '../core/load';
 import type { OrgService } from '../core/orgService';
@@ -49,6 +49,34 @@ suite('Apx registry', () => {
 		assert.strictEqual(commandById(commands, 'apx.generate.selector').inputs.find((input) => input.key === 'outputPath')?.default, core.DEFAULT_OUTPUT_PATH);
 	});
 
+	// The runner and registry cast apx-core use cases to local shapes, so check them at runtime.
+	test('every apx-core use case has the shape the command runner expects', async () => {
+		const core = await loadApxCore();
+		// Compile-time check: renaming a result key the dead-code runner reads fails the test build.
+		const consumedDeadKeys = ['dead', 'manifest'] as const satisfies readonly (keyof DeadUseCaseResult)[];
+		assert.strictEqual(consumedDeadKeys.length, 2);
+
+		for (const descriptor of core.commandDescriptors) {
+			assert.ok(Object.hasOwn(core.useCases, descriptor.id), `${descriptor.id} has no use case`);
+		}
+		for (const [id, entry] of Object.entries(core.useCases)) {
+			const useCase = entry as unknown as {
+				kind?: unknown;
+				descriptor?: { title?: unknown; optionsSchema?: { safeParse?: unknown } };
+				plan?: unknown;
+				apply?: unknown;
+				run?: unknown;
+			};
+			assert.ok(useCase.kind === 'read' || useCase.kind === 'write', `${id} has unknown kind ${String(useCase.kind)}`);
+			const title = useCase.descriptor?.title;
+			assert.ok(typeof title === 'string' && title.length > 0, `${id} has no descriptor title`);
+			assert.strictEqual(typeof useCase.descriptor?.optionsSchema?.safeParse, 'function', `${id} has no optionsSchema.safeParse`);
+			for (const method of useCase.kind === 'write' ? ['plan', 'apply'] as const : ['run'] as const) {
+				assert.strictEqual(typeof useCase[method], 'function', `${id} has no ${method} function`);
+			}
+		}
+	});
+
 	test('org input follows requiresOrg', async () => {
 		const commands = buildCommands(await loadApxCore());
 		const org = (id: string) => commandById(commands, id).inputs.find((input) => input.kind === 'org');
@@ -68,6 +96,15 @@ suite('Apx registry', () => {
 		})));
 	});
 
+	test('activating the extension registers every commandTable command id', async () => {
+		const extension = vscode.extensions.getExtension('syntax-syllogism.apx-ext');
+		assert.ok(extension, 'extension under test should be discoverable');
+		await extension.activate();
+		const registered = await vscode.commands.getCommands(true);
+		const expected = Object.values(commandTable).map((presentation) => presentation.id);
+		assert.deepStrictEqual(expected.filter((id) => !registered.includes(id)), []);
+	});
+
 	test('extension source never spawns processes', () => {
 		const offenders = sourceFiles(join(repositoryRoot, 'src'))
 			.filter((file) => !file.includes(`${join('src', 'test')}`))
@@ -77,6 +114,36 @@ suite('Apx registry', () => {
 
 	test('extension host runs Node 22 or later', () => {
 		assert.ok(Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
+	});
+
+	test('activation events match root-only project discovery', () => {
+		const pkg = JSON.parse(readFileSync(join(repositoryRoot, 'package.json'), 'utf8')) as { activationEvents: string[] };
+		assert.deepStrictEqual(pkg.activationEvents, ['workspaceContains:sfdx-project.json', 'onView:apxCommands']);
+	});
+
+	test('CI builds the production bundle once, after the tests, and packages without the prepublish hook', () => {
+		const commands = readFileSync(join(repositoryRoot, '.github', 'workflows', 'ci.yml'), 'utf8')
+			.split(/\r?\n/)
+			.map((line) => line.trim().replace(/^(- )?run: /, ''));
+		assert.ok(!commands.includes('npm run lint'), 'standalone Lint step repeats the production build');
+		assert.ok(!commands.includes('npm run check-types'), 'standalone Type-check step repeats the production build');
+		assert.ok(commands.includes('npm run lint:md'), 'the production build does not lint Markdown');
+
+		const builds = commands.flatMap((line, index) => line === 'npm run package' ? [index] : []);
+		assert.strictEqual(builds.length, 1, 'expected one production build step');
+		const packaging = commands.findIndex((line) => line.startsWith('npx @vscode/vsce package '));
+		assert.ok(packaging > builds[0], 'the production build must run before packaging');
+		const unhook = commands.indexOf('npm pkg delete scripts.vscode:prepublish');
+		assert.ok(unhook > builds[0] && unhook < packaging, 'vsce must not rebuild through vscode:prepublish');
+		assert.ok(commands.indexOf('xvfb-run -a npm run test:stable') < builds[0], 'tests must run before the production build replaces the bundle');
+	});
+
+	test('findProjectRoots does not discover a nested project', async () => {
+		const monorepo = mkdtempSync(join(tmpdir(), 'apx-monorepo-'));
+		mkdirSync(join(monorepo, 'app'));
+		writeFileSync(join(monorepo, 'app', 'sfdx-project.json'), '{}');
+		assert.deepStrictEqual(await findProjectRoots([monorepo]), []);
+		assert.deepStrictEqual(await findProjectRoots([join(monorepo, 'app')]), [join(monorepo, 'app')]);
 	});
 
 	test('findProjectRoots keeps only folders with sfdx-project.json', async () => {
@@ -146,12 +213,13 @@ suite('Apx gatherInputs', () => {
 		const store = newStore();
 		const inputs = await gatherInputs(command, store, api);
 		assert.ok(inputs);
-		assert.deepStrictEqual(pickRounds, [['classes', 'destructiveManifest', 'includeSuppressed'], ['deadOnly']]);
+		assert.deepStrictEqual(pickRounds, [['classes', 'destructiveManifest', 'includeSuppressed'], ['deadOnly', 'includeRisky']]);
 		assert.strictEqual(inputs.org, 'dev');
 		assert.strictEqual(inputs.options.classes, true);
 		assert.strictEqual(inputs.options.destructiveManifest, true);
 		assert.strictEqual(inputs.options.includeSuppressed, false);
 		assert.strictEqual(inputs.options.deadOnly, false);
+		assert.strictEqual(inputs.options.includeRisky, false);
 		assert.strictEqual(store.get('dead', 'classes'), 'true');
 	});
 
@@ -270,6 +338,16 @@ suite('Apx command runner', () => {
 	test('newTrailingLines returns only what the second report adds', () => {
 		assert.deepStrictEqual(newTrailingLines('a\nb', 'a\nb\nc\nd'), ['c', 'd']);
 	});
+
+	test('an auth error offers Log In and invokes the injected login action', async () => {
+		const harness = generationHarness(await loadApxCore(), previewOf(['new']), { error: 'Log In' }, undefined, async () => {
+			throw Object.assign(new Error('expired'), { name: 'RefreshTokenAuthError' });
+		});
+		await harness.run();
+		assert.ok(String(harness.calls.error[0][0]).includes('Re-authenticate'));
+		assert.deepStrictEqual(harness.calls.error[0].slice(1), ['Show Output', 'Log In']);
+		assert.strictEqual(harness.calls.login, 1);
+	});
 });
 
 interface FakeInputOptions extends Partial<InputApi> {
@@ -323,10 +401,11 @@ function previewOf(statuses: readonly ('new' | 'exists')[]): GenerationPreview {
 interface Answers {
 	info?: string;
 	warning?: string;
+	error?: string;
 }
 
 function uiHarness(core: ApxCore, answers: Answers) {
-	const calls = { info: [] as unknown[][], warning: [] as unknown[][], error: [] as unknown[][], status: [] as string[] };
+	const calls = { info: [] as unknown[][], warning: [] as unknown[][], error: [] as unknown[][], status: [] as string[], login: 0 };
 	const orgCalls: string[] = [];
 	const output = new MemoryOutputChannel();
 	const isModal = (args: unknown[]): boolean => (args[1] as vscode.MessageOptions | undefined)?.modal === true;
@@ -344,9 +423,10 @@ function uiHarness(core: ApxCore, answers: Answers) {
 		withProgress: (async (_options: unknown, task: (progress: unknown, token: unknown) => unknown) => task({ report: () => undefined }, token)) as unknown as RunnerDeps['withProgress'],
 		showInformationMessage: (async (...args: unknown[]) => { calls.info.push(args); return isModal(args) ? answers.info : undefined; }) as unknown as RunnerDeps['showInformationMessage'],
 		showWarningMessage: (async (...args: unknown[]) => { calls.warning.push(args); return isModal(args) ? answers.warning : undefined; }) as unknown as RunnerDeps['showWarningMessage'],
-		showErrorMessage: (async (...args: unknown[]) => { calls.error.push(args); return undefined; }) as unknown as RunnerDeps['showErrorMessage'],
+		showErrorMessage: (async (...args: unknown[]) => { calls.error.push(args); return answers.error; }) as unknown as RunnerDeps['showErrorMessage'],
 		setStatusBarMessage: (text) => calls.status.push(text),
 		executeCommand: (async () => undefined) as unknown as RunnerDeps['executeCommand'],
+		login: () => { calls.login++; },
 		dirtyDocuments: () => [],
 	};
 	return { calls, orgCalls, output, runner: createCommandRunner(deps) };

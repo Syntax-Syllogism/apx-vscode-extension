@@ -1,4 +1,3 @@
-import { login } from '../commands/runCommand';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import type { Connection } from '@salesforce/core';
@@ -19,6 +18,8 @@ export interface RunnerDeps {
 	showErrorMessage: typeof vscode.window.showErrorMessage;
 	setStatusBarMessage?: (text: string, hideAfterTimeout: number) => unknown;
 	executeCommand?: typeof vscode.commands.executeCommand;
+	/** Opens the Salesforce login terminal. */
+	login: () => void;
 	/** Absolute paths of open editors with unsaved changes. */
 	dirtyDocuments?: () => readonly string[];
 }
@@ -174,7 +175,7 @@ async function reportError(deps: RunnerDeps, core: ApxCore, command: CommandDef,
 	deps.output.show(true);
 	const action = await deps.showErrorMessage([title, hint].filter(Boolean).join(' '), ...(hint ? ['Show Output', 'Log In'] : ['Show Output']));
 	if (action === 'Show Output') { deps.output.show(true); }
-	if (action === 'Log In') { login(); }
+	if (action === 'Log In') { deps.login(); }
 }
 
 function isAuthError(error: unknown): boolean {
